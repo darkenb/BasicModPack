@@ -15,21 +15,23 @@ namespace BasicModPack
             if (factory == null || GameMain.localPlanet?.factory != factory || player.package == null || build == null)
                 return Lang.T(RangeActions.NotLanded);
             GameHistoryData history = GameMain.history;
+            if (history == null || factory.entityPool == null || player.mecha == null) return Lang.T(RangeActions.NotLanded);
             float range = player.mecha.buildArea;
             float range2 = range * range;
             Vector3 at = player.position;
             EntityData[] pool = factory.entityPool;
             int upgraded = 0;
             bool full = false;
-            for (int id = 1; id < factory.entityCursor; id++)
+            int limit = Math.Min(factory.entityCursor, pool.Length);
+            for (int id = 1; id < limit; id++)
             {
                 if (pool[id].id != id || (pool[id].beltId == 0 && pool[id].inserterId == 0)) continue;
                 if ((pool[id].pos - at).sqrMagnitude > range2) continue;
                 ItemProto item = LDB.items.Select(pool[id].protoId);
-                if (item == null || !item.canUpgrade) continue;
+                if (item == null || !item.canUpgrade || item.Upgrades == null) continue;
                 int grade = BestGrade(item.Grade, item.Upgrades, i => history.ItemUnlocked(i) ? player.package.GetItemCount(i) : 0);
                 if (grade == item.Grade) continue;
-                if (player.package.isFull) { full = true; break; }  // the old item needs a free slot, or the game throws it out as trash
+                if (!RangeActions.HasRoomFor(player.package, item.ID, 1, item.StackSize)) { full = true; break; }  // the old item needs real room, or the game throws it out as trash
                 if (build.DoUpgradeObject(id, grade, 0, out _)) upgraded++;
             }
             return upgraded == 0 && !full ? Lang.T("Upgrade: nothing to upgrade in range.") : Lang.F(full ? "Upgrade: {0} upgraded; stopped, inventory full." : "Upgrade: {0} upgraded.", upgraded);

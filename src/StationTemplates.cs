@@ -38,8 +38,9 @@ namespace BasicModPack
         const float Width = 300f, Pad = 24f, Row = 30f, ListTop = -118f, Bottom = 24f;
         public const int FoldFrom = 3;
         static readonly List<UIButton> applyButtons = new List<UIButton>(), deleteButtons = new List<UIButton>();
-        static int shownStation = -1, shownVersion = -1, version;
-        static bool dismissed, placed;
+        static readonly Vector3[] cornersA = new Vector3[4], cornersB = new Vector3[4];
+        static int shownPlanet = -1, shownStation = -1, shownProto = -1, shownVersion = -1, version;
+        static bool dismissed, placed, loadFailed;
 
         public static void Bind(ConfigFile config)
         {
@@ -48,16 +49,16 @@ namespace BasicModPack
         }
 
         public static string Format(Template t) =>
-            Clean(t.Name) + "\t" + t.ProtoId + "\t" + string.Join(",", t.Params.Take(Stored).Select(v => v.ToString()).ToArray());
+            Clean(t.Name) + "\t" + t.ProtoId.ToString(CultureInfo.InvariantCulture) + "\t" + string.Join(",", t.Params.Take(Stored).Select(v => v.ToString(CultureInfo.InvariantCulture)).ToArray());
 
         public static Template Parse(string line)
         {
             var parts = line.Split('\t');
-            if (parts.Length != 3 || parts[0].Length == 0 || !int.TryParse(parts[1], out int proto)) return null;
+            if (parts.Length != 3 || parts[0].Length == 0 || !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int proto)) return null;
             var values = parts[2].Split(',');
             var p = new int[GameLength];
             for (int i = 0; i < values.Length && i < Stored; i++)
-                if (!int.TryParse(values[i], out p[i])) return null;
+                if (!int.TryParse(values[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out p[i])) return null;
             return new Template { Name = parts[0], ProtoId = proto, Params = p };
         }
 
@@ -70,9 +71,37 @@ namespace BasicModPack
             p = Vector2.zero;
             var parts = (s ?? "").Split(',');
             if (parts.Length != 2 || !float.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float x)
-                || !float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float y) || float.IsNaN(x) || float.IsNaN(y)) return false;
+                || !float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float y)
+                || float.IsNaN(x) || float.IsNaN(y) || float.IsInfinity(x) || float.IsInfinity(y)) return false;
             p = new Vector2(x, y);
             return true;
+        }
+
+        public static void ClampToParent(RectTransform window)
+        {
+            if (window == null) return;
+            var screen = window.GetComponentInParent<Canvas>()?.rootCanvas?.transform as RectTransform ?? window.parent as RectTransform;
+            if (screen == null) return;
+            Rect area = screen.rect;
+            if (area.width <= 0f || area.height <= 0f) return;
+            window.GetWorldCorners(cornersA);
+            Vector2 min = screen.InverseTransformPoint(cornersA[0]), max = min;
+            for (int i = 1; i < 4; i++)
+            {
+                Vector2 p = screen.InverseTransformPoint(cornersA[i]);
+                if (p.x < min.x) min.x = p.x;
+                if (p.x > max.x) max.x = p.x;
+                if (p.y < min.y) min.y = p.y;
+                if (p.y > max.y) max.y = p.y;
+            }
+            Vector2 shift = Vector2.zero;
+            if (max.x > area.xMax) shift.x += area.xMax - max.x;
+            if (min.x + shift.x < area.xMin) shift.x += area.xMin - (min.x + shift.x);
+            if (max.y - 40f < area.yMin) shift.y += area.yMin - (max.y - 40f);
+            if (max.y + shift.y > area.yMax) shift.y += area.yMax - (max.y + shift.y);
+            if (shift != Vector2.zero) window.position += screen.TransformVector(shift);
+            Vector3 local = window.localPosition;
+            if (local.z != 0f) window.localPosition = new Vector3(local.x, local.y, 0f);
         }
 
         // Window height for a list of `count` templates: the list shows up to VisibleRows and scrolls past that.
@@ -83,22 +112,29 @@ namespace BasicModPack
         static List<Template> All()
         {
             if (templates != null) return templates;
-            templates = new List<Template>();
+            var loaded = new List<Template>();
             try
             {
                 if (File.Exists(FilePath))
                     foreach (var line in File.ReadAllLines(FilePath))
                     {
                         var t = Parse(line);
-                        if (t != null) templates.Add(t);
+                        if (t != null) loaded.Add(t);
                     }
+                loadFailed = false;
+                templates = loaded;
             }
-            catch (Exception e) { Debug.LogWarning("BUG_BasicModPack: templates not read: " + e.Message); }
-            return templates;
+            catch (Exception e)
+            {
+                loadFailed = true;
+                Debug.LogWarning("BUG_BasicModPack: templates not read: " + e.Message);
+            }
+            return loaded;
         }
 
-        static void Write()
+        static bool Write()
         {
+            if (loadFailed || templates == null) return false;
             version++;
             try
             {
@@ -106,29 +142,56 @@ namespace BasicModPack
                 File.WriteAllLines(temp, templates.Select(Format).ToArray());
                 if (File.Exists(FilePath)) File.Replace(temp, FilePath, null);
                 else File.Move(temp, FilePath);
+                return true;
             }
-            catch (Exception e) { Debug.LogWarning("BUG_BasicModPack: templates not saved: " + e.Message); }
+            catch (Exception e)
+            {
+                Debug.LogWarning("BUG_BasicModPack: templates not saved: " + e.Message);
+                return false;
+            }
         }
 
-        static UIStationWindow Window => UIRoot.instance.uiGame.stationWindow;
+        static UIStationWindow Window => UIRoot.instance?.uiGame?.stationWindow;
 
         static StationComponent Station(out PlanetFactory factory)
         {
             var w = Window;
-            factory = w.factory;
-            if (factory == null || w.stationId <= 0 || w.stationId >= factory.transport.stationCursor) return null;
+            factory = w?.factory;
+            if (factory?.transport?.stationPool == null || w.stationId <= 0 || w.stationId >= factory.transport.stationCursor || w.stationId >= factory.transport.stationPool.Length) return null;
             var s = factory.transport.stationPool[w.stationId];
-            return s != null && s.id == w.stationId && !s.isCollector && !s.isVeinCollector ? s : null;
+            return s != null && s.id == w.stationId && !s.isCollector && !s.isVeinCollector && s.entityId > 0 && s.entityId < factory.entityPool.Length ? s : null;
+        }
+
+        static void KeepPosition()
+        {
+            if (root != null && position != null && placed) position.Value = FormatPosition(root.anchoredPosition);
+        }
+
+        public static void Hide()
+        {
+            if (win != null && win.activeSelf)
+            {
+                KeepPosition();
+                win.SetActive(false);
+            }
+        }
+
+        public static void Reset()
+        {
+            Hide();
+            shownPlanet = shownStation = shownProto = -1;
+            dismissed = false;
         }
 
         // After a language change: the window is built again, in the new language, the next time it shows.
         public static void Rebuild()
         {
-            if (win != null) UnityEngine.Object.Destroy(win);
+            if (win != null) { KeepPosition(); UnityEngine.Object.Destroy(win); }
             win = null;
+            root = null;
             applyButtons.Clear();
             deleteButtons.Clear();
-            shownStation = -1;
+            shownPlanet = shownStation = shownProto = -1;
             placed = false;  // the new window goes to the saved position
         }
 
@@ -140,8 +203,8 @@ namespace BasicModPack
             if (w == null || !w.active) dismissed = false;  // the close button hides it until the station window closes
             if (station == null || dismissed)
             {
-                if (win != null && win.activeSelf) win.SetActive(false);
-                shownStation = -1;
+                Hide();
+                shownPlanet = shownStation = shownProto = -1;
                 return;
             }
             if (win == null) Build(w);
@@ -151,17 +214,21 @@ namespace BasicModPack
                 win.transform.SetAsLastSibling();
                 if (!placed) Place(w);
             }
-            if (shownStation == station.id && shownVersion == version) return;
-            if (shownStation != station.id)
+            int proto = factory.entityPool[station.entityId].protoId;
+            bool sameStation = shownPlanet == factory.planetId && shownStation == station.id && shownProto == proto;
+            if (sameStation && shownVersion == version) return;
+            var all = All();
+            if (!sameStation)
             {
                 string name = factory.ReadExtraInfoOnEntity(station.entityId);
-                nameInput.text = string.IsNullOrEmpty(name) ? Lang.F("Template {0}", All().Count + 1) : name;
+                nameInput.text = string.IsNullOrEmpty(name) ? NextDefaultName(all, proto) : name;
                 scroll.verticalNormalizedPosition = 1f;
             }
+            shownPlanet = factory.planetId;
             shownStation = station.id;
+            shownProto = proto;
             shownVersion = version;
-            int proto = factory.entityPool[station.entityId].protoId;
-            var list = All().Where(t => t.ProtoId == proto).ToList();
+            var list = all.Where(t => t.ProtoId == proto).ToList();
             while (applyButtons.Count < list.Count) AddRow();
             for (int i = 0; i < applyButtons.Count; i++)
             {
@@ -189,11 +256,24 @@ namespace BasicModPack
             barRect.sizeDelta = new Vector2(5f, viewport.sizeDelta.y);
         }
 
+        static string NextDefaultName(List<Template> all, int proto)
+        {
+            int n = 1;
+            while (true)
+            {
+                string candidate = Lang.F("Template {0}", n);
+                bool taken = false;
+                for (int i = 0; i < all.Count; i++)
+                    if (all[i].ProtoId == proto && all[i].Name == candidate) { taken = true; break; }
+                if (!taken) return candidate;
+                n++;
+            }
+        }
+
         static Vector2 TopLeft()
         {
-            var corners = new Vector3[4];
-            root.GetWorldCorners(corners);
-            return ((RectTransform)root.parent).InverseTransformPoint(corners[1]);
+            root.GetWorldCorners(cornersA);
+            return ((RectTransform)root.parent).InverseTransformPoint(cornersA[1]);
         }
 
         // First opening: top-left corner next to the station window's top-right corner. Later: where it was left.
@@ -203,14 +283,14 @@ namespace BasicModPack
             if (ParsePosition(position.Value, out Vector2 saved))
             {
                 root.anchoredPosition = saved;
+                ClampToParent(root);
                 return;
             }
-            var station = new Vector3[4];
-            var mine = new Vector3[4];
-            w.windowTrans.GetWorldCorners(station);
-            root.GetWorldCorners(mine);
-            root.position += station[2] - mine[1];
+            w.windowTrans.GetWorldCorners(cornersA);
+            root.GetWorldCorners(cornersB);
+            root.position += cornersA[2] - cornersB[1];
             root.localPosition = new Vector3(root.localPosition.x + 8f, root.localPosition.y, 0f);  // stay on the UI plane
+            ClampToParent(root);
         }
 
         static List<Template> ForOpenStation(out StationComponent station, out PlanetFactory factory)
@@ -226,13 +306,31 @@ namespace BasicModPack
             var station = Station(out PlanetFactory factory);
             string name = Clean(nameInput.text);
             if (station == null || name.Length == 0) return;
+            All();
+            if (loadFailed || templates == null)
+            {
+                UIRealtimeTip.Popup(Lang.T("Template file could not be read; saving is paused to avoid overwriting it."), "ui-error");
+                return;
+            }
             var bp = default(BuildingParameters);
             if (!bp.CopyFromFactoryObject(station.entityId, factory, false) || bp.type != BuildingType.Station || bp.parameters == null) return;
             int proto = factory.entityPool[station.entityId].protoId;
-            All().RemoveAll(t => t.ProtoId == proto && t.Name == name);  // same name: overwrite
+            templates.RemoveAll(t => t.ProtoId == proto && t.Name == name);  // same name: overwrite
             templates.Add(new Template { Name = name, ProtoId = proto, Params = bp.parameters });
-            Write();
-            UIRealtimeTip.Popup(Lang.F("Template saved: {0}", name));
+            UIRealtimeTip.Popup(Write() ? Lang.F("Template saved: {0}", name) : Lang.T("Template could not be saved."));
+        }
+
+        // Removes duplicate item IDs inside a template (e.g. a hand-edited templates file) so Apply never creates duplicate slots.
+        public static void SanitizeTemplateSlots(int[] p, int slotCount)
+        {
+            if (p == null || slotCount <= 0) return;
+            var seen = new HashSet<int>();
+            int max = Math.Min(slotCount, p.Length / 6);
+            for (int i = 0; i < max; i++)
+            {
+                int item = p[i * 6];
+                if (item > 0 && !seen.Add(item)) p[i * 6] = 0;
+            }
         }
 
         static void Apply(int row)
@@ -241,24 +339,38 @@ namespace BasicModPack
             if (row >= list.Count) return;
             var p = new int[GameLength];
             Array.Copy(list[row].Params, p, Math.Min(list[row].Params.Length, GameLength));
-            // Same routine the game runs when a pasted building is finished: storage items, limits, slot directions and range settings.
-            // Items no longer kept are handed back to the player by SetStationStorage, as when the player changes a slot.
-            BuildingParameters.ApplyPrebuildParametersToEntity(station.entityId, 0, 0, p, null, factory);
-            Window.stationId = Window.stationId;  // redraws the window
+            // Same routine as the game when a pasted building is finished: overwrite every template slot and hand
+            // replaced items back to the player via SetStationStorage, as when changing or clearing a slot by hand.
+            // Also clear slots left empty by the template so old items do not linger or duplicate another slot's item.
+            if (station.storage != null)
+            {
+                int slotCount = Math.Min(station.storage.Length, Stored / 6);
+                SanitizeTemplateSlots(p, slotCount);
+                var player = factory.gameData?.mainPlayer ?? GameMain.mainPlayer;
+                for (int i = 0; i < slotCount; i++)
+                {
+                    if (p[i * 6] <= 0 && station.storage[i].itemId > 0)
+                        factory.transport.SetStationStorage(station.id, i, 0, 0, ELogisticStorage.None, ELogisticStorage.None, player);
+                }
+            }
+            GameTweaks.ApplyingTemplate = true;
+            try { BuildingParameters.ApplyPrebuildParametersToEntity(station.entityId, 0, 0, p, null, factory); }
+            finally { GameTweaks.ApplyingTemplate = false; }
+            if (Window != null) Window.stationId = Window.stationId;  // redraws the window
             UIRealtimeTip.Popup(Lang.F("Template applied: {0}", list[row].Name));
         }
 
         static void Delete(int row)
         {
             var list = ForOpenStation(out _, out _);
-            if (row >= list.Count) return;
+            if (row >= list.Count || loadFailed || templates == null) return;
             templates.Remove(list[row]);
             Write();
         }
 
         static void Build(UIStationWindow w)
         {
-            win = Ui.Window(Lang.T("Station templates"), Width, () => { dismissed = true; win.SetActive(false); }, keepMenu: true);
+            win = Ui.Window(Lang.T("Station templates"), Width, () => { dismissed = true; Hide(); }, keepMenu: true);
             root = (RectTransform)win.transform;
             root.sizeDelta = new Vector2(Width, Height(0, false));
 
@@ -404,17 +516,7 @@ namespace BasicModPack
         public void OnEndDrag(PointerEventData e)
         {
             if (window == null) return;
-            // Keep the title bar reachable: clamp its top edge inside the parent.
-            Rect area = parent.rect;
-            var corners = new Vector3[4];
-            window.GetWorldCorners(corners);
-            Vector2 topLeft = parent.InverseTransformPoint(corners[1]);
-            Vector2 shift = Vector2.zero;
-            if (topLeft.x < area.xMin) shift.x = area.xMin - topLeft.x;
-            if (topLeft.x + window.rect.width > area.xMax) shift.x = area.xMax - topLeft.x - window.rect.width;
-            if (topLeft.y > area.yMax) shift.y = area.yMax - topLeft.y;
-            if (topLeft.y - 40f < area.yMin) shift.y = area.yMin - topLeft.y + 40f;
-            window.anchoredPosition += shift;
+            StationTemplates.ClampToParent(window);
             Moved?.Invoke();
         }
     }

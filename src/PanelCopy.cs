@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.UI;
@@ -13,6 +15,17 @@ namespace BasicModPack
     public static class PanelCopy
     {
         const string ButtonName = "bug-copy-paste";
+        const string TipTitleKey = "Copy / paste settings";
+        const string TipTextKey = "Click: copy this building's settings, item slots and filters.\nThen click the same button on another building of the same type to paste there.\nRight click (any row) or click the copied building again: cancel the copy. Shift+click: copy this one instead.";
+
+        class RowCache
+        {
+            public UIButton Button;
+            public Image Icon;
+            public Language TipLang = (Language)(-1);
+        }
+
+        static readonly ConditionalWeakTable<UIControlPanelObjectEntry, RowCache> rowCache = new ConditionalWeakTable<UIControlPanelObjectEntry, RowCache>();
 
         static BuildingParameters clip;
         static int clipAstro, clipEntity, clipProto;
@@ -27,39 +40,83 @@ namespace BasicModPack
 
         static bool Enabled => GameTweaks.PanelCopyPaste == null || GameTweaks.PanelCopyPaste.Value;
 
+        public static void Reset()
+        {
+            clip = default(BuildingParameters);
+            clipAstro = clipEntity = clipProto = 0;
+            clipSlots = null;
+        }
+
+        static void ApplyTip(RowCache cache)
+        {
+            if (cache.Button == null || cache.TipLang == Lang.Current) return;
+            cache.TipLang = Lang.Current;
+            cache.Button.tips.tipTitle = Lang.T(TipTitleKey);
+            cache.Button.tips.tipText = Lang.T(TipTextKey);
+        }
+
+        static RowCache GetOrFind(UIControlPanelObjectEntry entry, UIButton view)
+        {
+            if (rowCache.TryGetValue(entry, out var cache) && cache.Button != null) return cache;
+            var mine = Mine(view);
+            if (mine == null) return null;
+            cache = new RowCache { Button = mine, Icon = FindIcon(mine) };
+            rowCache.Remove(entry);
+            rowCache.Add(entry, cache);
+            return cache;
+        }
+
         [HarmonyPostfix, HarmonyPatch(typeof(UIControlPanelObjectEntry), nameof(UIControlPanelObjectEntry.InitFromPool))]
         static void Init(UIControlPanelObjectEntry __instance)
         {
             var view = ViewButton(__instance);
             if (view == null) return;
-            var mine = Mine(view);
-            if (mine == null)
+            var cache = GetOrFind(__instance, view);
+            if (cache == null)
             {
-                mine = Create(__instance, view);
+                var mine = Create(__instance, view);
                 if (mine == null) return;
+                cache = new RowCache { Button = mine, Icon = FindIcon(mine) };
+                rowCache.Remove(__instance);
+                rowCache.Add(__instance, cache);
             }
-            mine.gameObject.SetActive(Enabled && Target(__instance, out _, out _) && !IsCollector(__instance));
+            ApplyTip(cache);
+            cache.Button.gameObject.SetActive(Enabled && Target(__instance, out _, out _) && !IsCollector(__instance));
         }
 
         [HarmonyPostfix, HarmonyPatch(typeof(UIControlPanelObjectEntry), "_OnUpdate")]
         static void Update(UIControlPanelObjectEntry __instance)
         {
             if (!__instance.inUse) return;
-            var view = ViewButton(__instance);
-            var mine = view == null ? null : Mine(view);
-            if (mine == null || !mine.gameObject.activeSelf) return;
+            if (!rowCache.TryGetValue(__instance, out var cache) || cache.Button == null)
+            {
+                var view = ViewButton(__instance);
+                cache = view == null ? null : GetOrFind(__instance, view);
+                if (cache == null) return;
+            }
+            if (!Enabled)
+            {
+                if (cache.Button.gameObject.activeSelf) cache.Button.gameObject.SetActive(false);
+                return;
+            }
+            if (!cache.Button.gameObject.activeSelf)
+            {
+                if (!Target(__instance, out _, out _) || IsCollector(__instance)) return;
+                cache.Button.gameObject.SetActive(true);
+            }
             if (!Target(__instance, out var f, out int entity)) return;
+            ApplyTip(cache);
             bool source = HasClip && f.planetId == clipAstro && entity == clipEntity;
             bool fits = HasClip && !source && f.entityPool[entity].protoId == clipProto;
-            var icon = Icon(mine);
+            var icon = cache.Icon;
             if (icon != null)
             {
-                icon.sprite = HasClip && !source ? pasteSprite : copySprite;
-                var c = icon.color;
-                c.a = HasClip && !source && !fits ? 0.3f : 1f;  // another building type: paste is refused
-                icon.color = c;
+                Sprite wantSprite = HasClip && !source ? pasteSprite : copySprite;
+                if (icon.sprite != wantSprite) icon.sprite = wantSprite;
+                float wantAlpha = HasClip && !source && !fits ? 0.3f : 1f;  // another building type: paste is refused
+                if (icon.color.a != wantAlpha) { var c = icon.color; c.a = wantAlpha; icon.color = c; }
             }
-            mine.highlighted = source;
+            cache.Button.highlighted = source;
         }
 
         static UIButton ViewButton(UIControlPanelObjectEntry e)
@@ -97,7 +154,7 @@ namespace BasicModPack
             entity = e.target.objId;
             var planet = GameMain.data?.galaxy?.PlanetById(e.target.astroId);
             factory = planet?.factory;
-            return factory != null && entity > 0 && entity < factory.entityCursor && factory.entityPool[entity].id == entity;
+            return factory?.entityPool != null && entity > 0 && entity < factory.entityCursor && entity < factory.entityPool.Length && factory.entityPool[entity].id == entity;
         }
 
         // Clone of the row's locate button, moved left of the row's leftmost own button by one button step.
@@ -115,13 +172,13 @@ namespace BasicModPack
                 if (step < 1f) step = vrt.rect.width + 8f;
                 float left = fill != null ? Mathf.Min(vrt.anchoredPosition.x, ((RectTransform)fill.transform).anchoredPosition.x) : vrt.anchoredPosition.x;
                 ((RectTransform)go.transform).anchoredPosition = new Vector2(left - step, vrt.anchoredPosition.y);
-                var icon = Icon(btn);
+                var icon = FindIcon(btn);
                 if (icon != null) { icon.sprite = copySprite; icon.preserveAspect = true; }
                 btn.tips.itemId = 0;
-                btn.tips.tipTitle = "Copy / paste settings";
-                btn.tips.tipText = "Click: copy this building's settings, item slots and filters.\nThen click the same button on another building of the same type to paste there.\nRight click (any row) or click the copied building again: cancel the copy. Shift+click: copy this one instead.";
+                btn.tips.tipTitle = Lang.T(TipTitleKey);
+                btn.tips.tipText = Lang.T(TipTextKey);
                 btn.button.interactable = true;
-                btn.button.onClick.RemoveAllListeners();
+                btn.button.onClick = new Button.ButtonClickedEvent();
                 btn.button.onClick.AddListener(() => Click(entry));
                 btn.onRightClick += _ => Drop();
                 return btn;
@@ -134,7 +191,7 @@ namespace BasicModPack
         }
 
         // The image that shows the locate sign: the one with a sprite that is not a frame, else the button's own.
-        static Image Icon(UIButton b)
+        static Image FindIcon(UIButton b)
         {
             Image found = null;
             foreach (var img in b.GetComponentsInChildren<Image>(true))
@@ -144,13 +201,13 @@ namespace BasicModPack
 
         static void Click(UIControlPanelObjectEntry entry)
         {
-            if (!entry.inUse || !Target(entry, out var f, out int entity)) return;
+            if (!Enabled || !entry.inUse || !Target(entry, out var f, out int entity)) return;
             bool source = HasClip && f.planetId == clipAstro && entity == clipEntity;
             if (!HasClip || VFInput.shift) { Copy(f, entity); return; }
             if (source) { Drop(); return; }
             if (f.entityPool[entity].protoId != clipProto || !clip.CanPasteToFactoryObject(entity, f))
             {
-                UIRealtimeTip.Popup("Cannot paste here: copied from " + (LDB.items.Select(clipProto)?.name ?? "another building"), sound: false);
+                UIRealtimeTip.Popup(Lang.F("Cannot paste here: copied from {0}", LDB.items.Select(clipProto)?.name ?? Lang.T("another building")), sound: false);
                 return;
             }
             Paste(f, entity);
@@ -160,7 +217,7 @@ namespace BasicModPack
         {
             if (!HasClip) return;
             clipProto = 0;
-            UIRealtimeTip.Popup("Copy cancelled", sound: false);
+            UIRealtimeTip.Popup(Lang.T("Copy cancelled"), sound: false);
         }
 
         static void Copy(PlanetFactory f, int entity)
@@ -168,7 +225,7 @@ namespace BasicModPack
             var p = default(BuildingParameters);
             if (!p.CopyFromFactoryObject(entity, f, copyInserters: false, copyAllSettings: true))
             {
-                UIRealtimeTip.Popup("Nothing to copy", sound: false);
+                UIRealtimeTip.Popup(Lang.T("Nothing to copy"), sound: false);
                 return;
             }
             clip = p;
@@ -177,8 +234,8 @@ namespace BasicModPack
             clipProto = f.entityPool[entity].protoId;
             clipSlots = null;
             int sid = f.entityPool[entity].stationId;
-            var s = sid > 0 ? f.transport.stationPool[sid] : null;
-            if (s != null && s.id == sid && !s.isVeinCollector)
+            var s = sid > 0 && f.transport?.stationPool != null && sid < f.transport.stationPool.Length ? f.transport.stationPool[sid] : null;
+            if (s != null && s.id == sid && !s.isVeinCollector && s.storage != null)
             {
                 clipSlots = new Slot[s.storage.Length];
                 for (int i = 0; i < s.storage.Length; i++)
@@ -186,21 +243,49 @@ namespace BasicModPack
                 clipGroups = s.remoteGroupMask;
                 clipPriority = s.routePriority;
             }
-            VFAudio.Create("equip-0", GameMain.mainPlayer.transform, Vector3.zero, play: true, 0, -1, -1L);
-            UIRealtimeTip.Popup("Copied: " + (LDB.items.Select(clipProto)?.name ?? "building"), sound: false);
+            if (GameMain.mainPlayer?.transform != null)
+                VFAudio.Create("equip-0", GameMain.mainPlayer.transform, Vector3.zero, play: true, 0, -1, -1L);
+            UIRealtimeTip.Popup(Lang.F("Copied: {0}", LDB.items.Select(clipProto)?.name ?? Lang.T("building")), sound: false);
         }
 
         static void Paste(PlanetFactory f, int entity)
         {
             int skipped = 0;
             int sid = f.entityPool[entity].stationId;
-            var s = sid > 0 ? f.transport.stationPool[sid] : null;
-            if (s != null && s.id == sid && clipSlots != null)
+            var s = sid > 0 && f.transport?.stationPool != null && sid < f.transport.stationPool.Length ? f.transport.stationPool[sid] : null;
+            if (s != null && s.id == sid && s.storage != null && clipSlots != null)
             {
-                for (int i = 0; i < s.storage.Length && i < clipSlots.Length; i++)
+                int count = Math.Min(s.storage.Length, clipSlots.Length);
+                var keep = new bool[count];
+                var usedItems = new HashSet<int>();
+                for (int i = count; i < s.storage.Length; i++)
+                    if (s.storage[i].itemId > 0) usedItems.Add(s.storage[i].itemId);
+                for (int i = 0; i < count; i++)
                 {
+                    if (!SlotFits(s.storage[i].itemId, s.storage[i].count, clipSlots[i].item))
+                    {
+                        keep[i] = true;
+                        if (s.storage[i].itemId > 0) usedItems.Add(s.storage[i].itemId);
+                        skipped++;
+                    }
+                }
+                for (int i = 0; i < count; i++)
+                {
+                    if (keep[i]) continue;
+                    int wantItem = clipSlots[i].item;
+                    if (wantItem > 0 && !usedItems.Add(wantItem)) { keep[i] = true; skipped++; }
+                }
+                for (int i = 0; i < count; i++)
+                {
+                    if (keep[i]) continue;
+                    var st = s.storage[i];
+                    if (st.itemId > 0 && st.count <= 0 && st.itemId != clipSlots[i].item && usedItems.Contains(st.itemId))
+                        f.transport.SetStationStorage(sid, i, 0, 0, ELogisticStorage.None, ELogisticStorage.None, GameMain.mainPlayer);
+                }
+                for (int i = 0; i < count; i++)
+                {
+                    if (keep[i]) continue;
                     var want = clipSlots[i];
-                    if (!SlotFits(s.storage[i].itemId, s.storage[i].count, want.item)) { skipped++; continue; }
                     f.transport.SetStationStorage(sid, i, want.item, want.max, want.local, want.remote, GameMain.mainPlayer);
                 }
                 if (s.isStellar)
@@ -210,16 +295,16 @@ namespace BasicModPack
                 }
             }
             // The game's own paste: settings, its sound, popup and the open windows' refresh. It reads the static clipboard.
-            var keep = BuildingParameters.clipboard;
+            var prev = BuildingParameters.clipboard;
             BuildingParameters.clipboard = clip;
             try { f.PasteBuildingSetting(entity); }
-            finally { BuildingParameters.clipboard = keep; }
+            finally { BuildingParameters.clipboard = prev; }
             if (s != null && s.id == sid)
             {
                 f.transport.RefreshStationTraffic(sid);
-                if (s.isStellar) GameMain.data.galacticTransport.RefreshTraffic(s.gid);
+                if (s.isStellar && GameMain.data?.galacticTransport != null) GameMain.data.galacticTransport.RefreshTraffic(s.gid);
             }
-            if (skipped > 0) UIRealtimeTip.Popup(skipped + " slot(s) kept: they still hold another item", sound: false);
+            if (skipped > 0) UIRealtimeTip.Popup(Lang.F("{0} slot(s) kept: they still hold another item", skipped), sound: false);
         }
 
         // A slot takes the copied item unless it still holds stock of a different one (changing it would move that
@@ -257,7 +342,7 @@ namespace BasicModPack
                 Box(15, 13, 28, 16, true);
             }
             tex.SetPixels32(px);
-            tex.Apply();
+            tex.Apply(false, true);
             return Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f);
         }
     }

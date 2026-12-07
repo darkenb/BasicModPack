@@ -101,6 +101,12 @@ namespace BasicModPack
                 "复制器在连锁制造缺少的原料时，从所有能制造该原料的配方（包括其他模组的配方）中，使用用背包物品能制造最多的配方。",
                 "Çoğaltıcı eksik bir malzemeyi zincirle üretirken, onu yapan tüm tarifler arasından (diğer modlarınkiler dahil) envanterinle en çok üretebilen tarifi kullanır.",
             },
+            ["Chain uses all recipes"] = new[] { "连锁使用全部配方", "Zincir tüm tarifleri kullanır" },
+            ["Allow chain production to use every unlocked handcraftable alternative recipe (including mod, recycling and Dark Fog drop recipes) for finished items as well."] = new[]
+            {
+                "允许连锁制造对成品也使用所有已解锁且可手搓的替代配方（包括模组、回收和黑雾掉落物配方）。",
+                "Zincir üretimin bitmiş ürünler için de kilidi açık ve elde üretilebilir tüm alternatif tarifleri (mod, geri dönüşüm ve Kara Sis ganimet tarifleri dahil) kullanmasına izin verir.",
+            },
             ["Auto replenish"] = new[] { "自动补充", "Otomatik ikmal" },
             ["The arrow button on drone, vessel and bot slots is on for every station and distributor. Only the planet you are on is filled from your inventory, one building after another."] = new[]
             {
@@ -161,10 +167,35 @@ namespace BasicModPack
             ["Apply template"] = new[] { "应用模板", "Şablonu uygula" },
             ["Sets this station's items, limits, slot directions and range settings."] = new[] { "设置此物流站的物品、上限、栏位方向和范围。", "Bu istasyonun eşyalarını, sınırlarını, slot yönlerini ve menzil ayarlarını uygular." },
             ["Delete template"] = new[] { "删除模板", "Şablonu sil" },
+            ["Template file could not be read; saving is paused to avoid overwriting it."] = new[]
+            {
+                "无法读取模板文件；已暂停保存以免覆盖原文件。",
+                "Şablon dosyası okunamadı; üzerine yazmamak için kaydetme durduruldu.",
+            },
+            ["Template could not be saved."] = new[] { "无法保存模板。", "Şablon kaydedilemedi." },
+            ["Action failed: {0}"] = new[] { "操作失败：{0}", "İşlem başarısız: {0}" },
+
+            // Control panel copy/paste
+            ["Copy / paste settings"] = new[] { "复制/粘贴设置", "Ayarları kopyala / yapıştır" },
+            ["Click: copy this building's settings, item slots and filters.\nThen click the same button on another building of the same type to paste there.\nRight click (any row) or click the copied building again: cancel the copy. Shift+click: copy this one instead."] = new[]
+            {
+                "点击：复制此建筑的设置、物品栏位和筛选。\n然后点击另一个同类建筑上的同一按钮以粘贴。\n右键（任意行）或再次点击已复制的建筑：取消复制。Shift+点击：改为复制此建筑。",
+                "Tıkla: bu binanın ayarlarını, eşya slotlarını ve filtrelerini kopyala.\nSonra aynı türdeki başka bir binada aynı düğmeye tıklayıp yapıştır.\nSağ tık (herhangi bir satır) veya kopyalanan binaya tekrar tık: kopyayı iptal et. Shift+tık: bunun yerine bu binayı kopyala.",
+            },
+            ["Cannot paste here: copied from {0}"] = new[] { "无法粘贴到此处：复制自 {0}", "Buraya yapıştırılamaz: {0} binasından kopyalandı" },
+            ["another building"] = new[] { "其他建筑", "başka bir bina" },
+            ["Copy cancelled"] = new[] { "已取消复制", "Kopyalama iptal edildi" },
+            ["Nothing to copy"] = new[] { "没有可复制的内容", "Kopyalanacak bir şey yok" },
+            ["Copied: {0}"] = new[] { "已复制：{0}", "Kopyalandı: {0}" },
+            ["building"] = new[] { "建筑", "bina" },
+            ["{0} slot(s) kept: they still hold another item"] = new[] { "保留了 {0} 个栏位：里面仍有其他物品", "{0} slot korundu: hâlâ başka bir eşya içeriyor" },
         };
 
-        public static string T(string english) =>
-            Current != Language.English && texts.TryGetValue(english, out var t) ? t[(int)Current - 1] : english;
+        public static string T(string english)
+        {
+            int idx = (int)Current - 1;
+            return idx >= 0 && texts.TryGetValue(english, out var t) && idx < t.Length ? t[idx] : english;
+        }
 
         public static string F(string english, params object[] args) => string.Format(System.Globalization.CultureInfo.InvariantCulture, T(english), args);
 

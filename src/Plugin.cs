@@ -1,13 +1,15 @@
 using BepInEx;
 using BepInEx.Configuration;
+using HarmonyLib;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using UnityEngine;
 using UnityEngine.UI;
 
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.2.3.0")]
+[assembly: AssemblyFileVersion("1.2.3.0")]
 
 namespace BasicModPack
 {
@@ -25,7 +27,7 @@ namespace BasicModPack
         public bool OneTime => Enabled == null;
     }
 
-    [BepInPlugin(Guid, "BUG_BasicModPack", "1.2.0")]
+    [BepInPlugin(Guid, "BUG_BasicModPack", "1.2.3")]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "bug.dsp.basicmodpack";
@@ -34,6 +36,9 @@ namespace BasicModPack
         static ConfigEntry<Language> language;
         static ConfigEntry<string> panelPosition;
         static GameObject win;
+        static Harmony chainHarmony, uiHarmony;
+        static GameData lastGameData;
+        static bool wasInGame;
         static readonly Dictionary<Feature, UIButton> switches = new Dictionary<Feature, UIButton>(), applies = new Dictionary<Feature, UIButton>();
         static readonly Dictionary<Language, UIButton> languageButtons = new Dictionary<Language, UIButton>();
 
@@ -71,12 +76,56 @@ namespace BasicModPack
             StationAlert.Enabled = Switch("Station stock warning", "Names the interstellar station that has run out of vessels, or of warpers while it has vessels.").Enabled;
             BeltCounter.Enabled = Switch("Build counter", "Beside the cursor while building: how many you carry, and how many a dragged belt line takes.").Enabled;
             ChainRecipes.Enabled = Switch("Best chain recipe", "When the replicator makes a missing input along the way, it uses the recipe that can make the most of it from your inventory, among every recipe that makes it, other mods' included.").Enabled;
-            ChainRecipes.Apply(new HarmonyLib.Harmony(Guid));
+            ChainRecipes.IncludeAllRecipes = Switch("Chain uses all recipes", "Allow chain production to use every unlocked handcraftable alternative recipe (including mod, recycling and Dark Fog drop recipes) for finished items as well.").Enabled;
+            try
+            {
+                chainHarmony = new Harmony(Guid);
+                ChainRecipes.Apply(chainHarmony);
+            }
+            catch (System.Exception e) { Log.LogError("Best chain recipe could not be patched; the game runs as it is. " + e); }
+            try
+            {
+                uiHarmony = new Harmony(Guid + ".UI");
+                uiHarmony.Patch(AccessTools.Method(typeof(VFInput), nameof(VFInput.UpdateGameStates)), postfix: new HarmonyMethod(typeof(Plugin), nameof(OnEscape)));
+            }
+            catch (System.Exception e) { Log.LogWarning("Escape key handler could not be patched: " + e.Message); }
             GameTweaks.AutoReplenish = Switch("Auto replenish", "The arrow button on drone, vessel and bot slots is on for every station and distributor. Only the planet you are on is filled from your inventory, one building after another.").Enabled;
             GameTweaks.DepotItem = Switch("Distributor item from depot", "A copied distributor placed on a depot that holds items picks its item from the depot instead of keeping the copied one.").Enabled;
             GameTweaks.PanelCopyPaste = Switch("Control panel copy/paste", "A copy/paste button on control panel rows of stations, distributors and advanced mining machines. Right click cancels the copy.").Enabled;
             try { GameTweaks.Apply(); }
             catch (System.Exception e) { Log.LogError("Auto replenish, distributor item and control panel copy/paste could not be patched; the game runs as it is. " + e); }
+        }
+
+        void OnDestroy()
+        {
+            ChainRecipes.RestoreAll();
+            chainHarmony?.UnpatchSelf();
+            chainHarmony = null;
+            uiHarmony?.UnpatchSelf();
+            uiHarmony = null;
+            GameTweaks.Unapply();
+            if (win != null) { KeepPosition(); Object.Destroy(win); win = null; }
+            StationTemplates.Rebuild();
+            ResetSession();
+        }
+
+        static void OnEscape()
+        {
+            if (win == null || !win.activeSelf || !VFInput.escape) return;
+            KeepPosition();
+            win.SetActive(false);
+            VFInput.UseEscape();
+        }
+
+        static void ResetSession()
+        {
+            PanelCopy.Reset();
+            PowerAlert.Reset();
+            StationAlert.Reset();
+            StationTemplates.Reset();
+            LootPickup.Reset();
+            GameTweaks.Reset();
+            ChainRecipes.RestoreAll();
         }
 
         // A one-time action: Run only.
@@ -100,9 +149,17 @@ namespace BasicModPack
         void Update()
         {
             ChainRecipes.Tick();  // also in the menu: switched off, the recipes go back at once
-            if (!InGame || GameMain.isPaused || !UIRoot.instance.uiGame.active)
+            bool inGame = InGame;
+            var curData = GameMain.data;
+            if ((wasInGame && !inGame) || (inGame && lastGameData != null && curData != lastGameData))
+                ResetSession();
+            wasInGame = inGame;
+            lastGameData = inGame ? curData : null;
+            var uiGame = UIRoot.instance?.uiGame;
+            if (!inGame || GameMain.isPaused || uiGame == null || !uiGame.active)
             {
-                if (win != null) win.SetActive(false);
+                if (win != null && win.activeSelf) { KeepPosition(); win.SetActive(false); }
+                StationTemplates.Hide();
                 BeltCounter.Hide();
                 return;
             }
@@ -134,8 +191,18 @@ namespace BasicModPack
 
         static bool Applicable(Feature f) => f.Run != null && (f.Enabled == null || !f.Enabled.Value) && (f.Value == null || f.Value.Value.Trim().Length > 0);
 
+        static string SafeRun(Feature f)
+        {
+            try { return f.Run(); }
+            catch (System.Exception e)
+            {
+                Log?.LogError(f.Name + ": " + e);
+                return Lang.F("Action failed: {0}", Lang.T(f.Name));
+            }
+        }
+
         // Every action that has its Apply button showing (and its field, if any, filled in); the results in one message.
-        static void ApplyAll() => UIRealtimeTip.Popup(string.Join("\n", Features.Where(Applicable).Select(f => f.Run()).ToArray()));
+        static void ApplyAll() => UIRealtimeTip.Popup(string.Join("\n", Features.Where(Applicable).Select(SafeRun).ToArray()));
 
         static void SetLanguage(Language l)
         {
@@ -225,9 +292,18 @@ namespace BasicModPack
                     var input = Ui.NewInput(content, at - new Vector2(Field + 8f, 0f), new Vector2(Field, 28f), 4);
                     input.contentType = InputField.ContentType.IntegerNumber;
                     input.text = f.Value.Value;
-                    input.onEndEdit.AddListener(v => f.Value.Value = v.Trim());
+                    input.onEndEdit.AddListener(v =>
+                    {
+                        string trimmed = (v ?? "").Trim();
+                        if (int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out int num) && num < 0)
+                        {
+                            trimmed = "0";
+                            input.text = trimmed;
+                        }
+                        f.Value.Value = trimmed;
+                    });
                 }
-                if (f.Run != null) applies[f] = Ui.NewButton(content, at, new Vector2(Button, 28f), Lang.T("Apply"), () => UIRealtimeTip.Popup(f.Run()));
+                if (f.Run != null) applies[f] = Ui.NewButton(content, at, new Vector2(Button, 28f), Lang.T("Apply"), () => UIRealtimeTip.Popup(SafeRun(f)));
                 float h = top;
                 if (f.Row != null)
                 {
@@ -265,6 +341,7 @@ namespace BasicModPack
             float noteH = Ui.TextHeight(note, Inner);
             note.rectTransform.sizeDelta = new Vector2(Inner, noteH);
             root.sizeDelta = new Vector2(Width, -noteY + noteH + Pad);
+            StationTemplates.ClampToParent(root);
             win.SetActive(false);
         }
     }
