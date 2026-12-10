@@ -77,7 +77,7 @@ namespace BasicModPack
         static RecipeProto[] indexed;
         static int depth, pass, passFrame = int.MinValue, lastRecipeId, refinedRecipe;
         static int candCacheFrame = int.MinValue, candCacheUnlockCount = -1, candCacheHandcraftSig, candCacheGen, lastVisitedCandGen = -1;
-        static int simStockFrame = int.MinValue, simNoQueueStockFrame = int.MinValue, simChangeSeq = -1, simCandGen = -1;
+        static int simStockFrame = int.MinValue, simNoQueueStockFrame = int.MinValue, simChangeSeq = -1, simCandGen = -1, simStateVersion = 1;
         static long stockHash, lastVisitedStockHash = long.MinValue, lastQueueStamp = long.MinValue;
         static long refinedStockHash = long.MinValue, refinedQueueStamp = long.MinValue;
         static long simQueueStamp = long.MinValue, simStockHash = long.MinValue, simNoQueueStockHash = long.MinValue;
@@ -331,6 +331,7 @@ namespace BasicModPack
             simCache.Clear();
             simItemCache.Clear();
             simInputCache.Clear();
+            simStateVersion++;
         }
 
         // Switched off: every item gets its own recipe back.
@@ -1314,6 +1315,7 @@ namespace BasicModPack
                         simInputCache.Clear();
                     }
                 }
+                if (!sameMode || !ignoreQueue) simStateVersion++;
                 simQueueStamp = qStamp;
                 simChangeSeq = seq;
                 simCandGen = cGen;
@@ -1331,6 +1333,13 @@ namespace BasicModPack
         }
 
         static List<RecipeProto> NoCandidates(int id) => EmptyRecipes;
+
+        internal static int SimStateVersion(MechaForge forge)
+        {
+            if (forge?.player?.package?.grids == null || GameMain.history == null) return 0;
+            RefreshSimCacheIfNeeded(forge, false);
+            return simStateVersion;
+        }
 
         // Cross-mod API (bound via Delegate.CreateDelegate by BUG_UIFix): returns total craftable batches across
         // sequential AddTask rounds using alternate chain recipes and leftover sub-recipe byproducts.

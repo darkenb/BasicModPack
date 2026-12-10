@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.1
+
+- **Craftable frames**: with GenesisBook (17×7 grid) the green frames could land on empty cells because the grid width was read as 14. The width now comes from where the window itself placed the shown recipes, so frames always sit on their recipe.
+- **Craftable frames**: pressing Craft (or cancelling a task) now re-evaluates every recipe of the open tab on the next frame, so frames of recipes that shared the used-up inputs update at once instead of after clicking elsewhere. While crafting keeps changing the inventory, the per-frame check also resumes where it stopped, so no recipe is left with an old answer.
+- New, always on: **Pump side outputs**. GenesisBook's large water pump has two more belt ports on its sides that were only decoration. They are now real outputs: every connected port, main and sides, gets up to the game's one stack per tick, so three belts carry up to three times what one does (the pump stops filling at 50 stored items, so the belts set the real flow). Building a belt on a side port no longer takes over the main port's belt; pumps where it did are put right on load. Nothing is saved; the connections are read back from the game's own entity connections on load.
+
+## 1.3.0
+
+- New switch **Craftable frames** (ON by default): in the replicator window, every recipe you can craft right now from your inventory gets a green copy of the white selection frame, and every tab along the top that has at least one craftable recipe gets a green dot in its top-right corner. Reads the replicator's live grid size (`14×8` vanilla, `17×7` GenesisBook, etc.) so frames never shift onto empty cells or outside the grid. Uses the same planner as the Craft button (inputs made along the way, active delivery slots, queue leftovers, **Best chain recipe** alternatives) and follows live `RecipeProto.Handcraft`, so Multifunction's *all items handcraftable* mode is honoured. Evaluations are driven by live inventory/queue/handcraft state changes and spread over frames; nothing is drawn in sandbox *obtain directly* mode.
+
 ## 1.2.3
 
 - **Best chain recipe**: added **Chain uses all recipes** switch (`ON` by default) so chain production covers every unlocked handcraftable alternative recipe (including `BUG_OreEnrichment` Enrichment / Catalysis / Au-Ag / Recycling, Dark Fog drop recipes, GenesisBook and MoreMegaStructure) for finished products as well; converter-only non-handcraft recipes (`BUG_Reclamation` Trash Converter) and zero-input recipes stay excluded.

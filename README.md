@@ -24,6 +24,8 @@ All of them work on the buildings within your mecha's construction range, so mod
 - **Auto replenish**: the arrow button (auto replenish) on the drone, ship and bot slots of every logistics station and distributor is turned on, for new, copied and loaded buildings. Only the planet you are on is filled from your inventory: its stations and distributors are topped up one after another (one every 6 ticks, about 10 a second), so drones, ships and bots you pick up later still reach every building without opening it. Buildings on other planets are not filled, also not when their window is opened from a station list. Switching one off by hand lasts until the save is loaded again.
 - **Distributor item from depot**: a copied distributor (copy, blueprint) placed on a depot that already holds items picks its item from the depot, as a newly built one does, instead of keeping the copied item. If the depot is empty or already holds the copied item, the copied item stays.
 - **Control panel copy/paste**: in the control panel (logistics lists), every station, distributor and advanced mining machine row gets a copy/paste button left of its own two (orbital collectors get none). Click it to copy that building's settings, item slots and filters, then click the button of other buildings of the same type to paste onto them one by one; right-click any copy/paste button (or click the copied row again) to cancel the copy, Shift+click to copy another one. Pasting onto another building type is refused. A slot that still holds stock of another item keeps its item (changing it would move that stock into your inventory); the popup says how many were kept.
+- **Craftable frames**: in the replicator window, every recipe you can craft right now gets a green frame (the white selection frame in green), and every tab along the top that contains at least one craftable recipe gets a green dot in its top-right corner. "Can craft" is what the Craft button would say for it: the recipe is unlocked and handcraftable, and your inventory (plus active delivery slots when `DeliverySlotsTweaks` enables them, and what the queue has left over) covers its inputs, counting inputs the replicator makes along the way, with the alternative recipes of **Best chain recipe** when that is on. Adapts dynamically to the replicator's live grid size (e.g. vanilla 14×8 or GenesisBook 17×7) and follows any mod that makes more recipes handcraftable, such as Multifunction's *all items handcraftable*. The selected recipe keeps its white frame cleanly on top. Nothing is drawn in sandbox *obtain directly* mode, and nothing in the game or the save is changed.
+- **Pump side outputs** (no switch): GenesisBook's large water pump carries two more belt ports on its sides that were only decoration. They are real outputs now: every connected port, main and sides, gets up to the game's one stack per tick (same item, same stack as the main port), so three belts carry up to three times what one does. The pump stops filling at 50 stored items, so the belts set the real flow; a full belt is skipped. If the pack is removed, belts on the side ports simply stop getting items.
 
 ## Configuration
 
@@ -46,3 +48,13 @@ The output is `bin/Release/net472/BUG_BasicModPack.dll`. Copy it to `BepInEx/plu
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+## Building from source
+
+You need a current .NET SDK and the .NET Framework 4.7.2 targeting pack. The game, Unity and BepInEx assemblies are referenced from your own installation and are not part of this repository.
+
+```text
+dotnet build -c Release "-p:DSPGamePath=D:\Games\Dyson Sphere Program" "-p:BepInExCorePath=C:\path\to\BepInEx\core"
+```
+
+The output is `bin/Release/net472/BUG_BasicModPack.dll`. Copy it to `BepInEx/plugins/BUG_BasicModPack/`.

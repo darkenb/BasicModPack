@@ -8,8 +8,8 @@ using System.Reflection;
 using UnityEngine;
 using UnityEngine.UI;
 
-[assembly: AssemblyVersion("1.2.3.0")]
-[assembly: AssemblyFileVersion("1.2.3.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyFileVersion("1.3.1.0")]
 
 namespace BasicModPack
 {
@@ -27,7 +27,7 @@ namespace BasicModPack
         public bool OneTime => Enabled == null;
     }
 
-    [BepInPlugin(Guid, "BUG_BasicModPack", "1.2.3")]
+    [BepInPlugin(Guid, "BUG_BasicModPack", "1.3.1")]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "bug.dsp.basicmodpack";
@@ -94,6 +94,11 @@ namespace BasicModPack
             GameTweaks.PanelCopyPaste = Switch("Control panel copy/paste", "A copy/paste button on control panel rows of stations, distributors and advanced mining machines. Right click cancels the copy.").Enabled;
             try { GameTweaks.Apply(); }
             catch (System.Exception e) { Log.LogError("Auto replenish, distributor item and control panel copy/paste could not be patched; the game runs as it is. " + e); }
+            ReplicatorFrames.Enabled = Switch("Craftable frames", "In the replicator, a green frame (the white selection frame in green) around every craftable recipe, plus a green dot on every tab that has at least one craftable recipe; includes chain-made inputs and all-items-handcraft mode.").Enabled;
+            try { ReplicatorFrames.Apply(); }
+            catch (System.Exception e) { Log.LogError("Craftable frames could not be patched; the game runs as it is. " + e); }
+            try { PumpOutputs.Apply(); }  // always on, no switch
+            catch (System.Exception e) { Log.LogError("Pump side outputs could not be patched; the game runs as it is. " + e); }
         }
 
         void OnDestroy()
@@ -104,6 +109,8 @@ namespace BasicModPack
             uiHarmony?.UnpatchSelf();
             uiHarmony = null;
             GameTweaks.Unapply();
+            ReplicatorFrames.Unapply();
+            PumpOutputs.Unapply();
             if (win != null) { KeepPosition(); Object.Destroy(win); win = null; }
             StationTemplates.Rebuild();
             ResetSession();
@@ -125,6 +132,7 @@ namespace BasicModPack
             StationTemplates.Reset();
             LootPickup.Reset();
             GameTweaks.Reset();
+            ReplicatorFrames.Reset();
             ChainRecipes.RestoreAll();
         }
 

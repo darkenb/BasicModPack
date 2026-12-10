@@ -126,6 +126,13 @@ namespace BasicModPack
                 "Kontrol panelindeki istasyon, dağıtıcı ve gelişmiş madenci satırlarına kopyala/yapıştır düğmesi. Sağ tık kopyayı iptal eder.",
             },
 
+            ["Craftable frames"] = new[] { "可制造高亮框", "Üretilebilir çerçeve" },
+            ["In the replicator, a green frame (the white selection frame in green) around every craftable recipe, plus a green dot on every tab that has at least one craftable recipe; includes chain-made inputs and all-items-handcraft mode."] = new[]
+            {
+                "在复制器中，为每个当前可制造的配方绘制绿色框（绿色的白色选中框），并在至少有一个可制造配方的分页上显示绿色标记；包含连锁制造的原料和“所有物品可手搓”模式。",
+                "Çoğaltıcıda, şu an üretebildiğin her tarifin etrafına yeşil çerçeve (beyaz seçim çerçevesinin yeşili) çizilir ve içinde en az bir üretilebilir eşya bulunan her sekmede yeşil işaret belirir; zincirle üretilen malzemeler ve tüm eşyalar elle üretilebilsin modu dahildir.",
+            },
+
             // Results and messages
             ["Land on a planet first."] = new[] { "请先登陆星球。", "Önce bir gezegene in." },
             ["Upgrade: nothing to upgrade in range."] = new[] { "升级：范围内没有可升级的。", "Yükseltme: menzilde yükseltilecek bir şey yok." },
