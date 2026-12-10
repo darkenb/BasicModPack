@@ -220,7 +220,6 @@ namespace BasicModPack
             int n = Math.Min(Math.Min(protos.Length, icons.Length), cells);
 
             bool activeTabAnyCraftable = false;
-            bool activeTabComplete = true;
             if (scanStart >= cells) scanStart = 0;
             int nextStart = -1;
             for (int k = 0; k < cells; k++)
@@ -242,11 +241,7 @@ namespace BasicModPack
                     else
                     {
                         bool canCraft = EvaluateCached(forge, r, stateVersion, ref budget, out bool upToDate);
-                        if (!upToDate)
-                        {
-                            activeTabComplete = false;
-                            if (nextStart < 0) nextStart = i;
-                        }
+                        if (!upToDate && nextStart < 0) nextStart = i;
                         if (canCraft)
                         {
                             activeTabAnyCraftable = true;
@@ -264,8 +259,10 @@ namespace BasicModPack
             scanStart = nextStart < 0 ? 0 : nextStart;
             if (full) budget = EvaluationsPerFrame;  // the other tabs' dots keep the normal pace
 
+            // The dot follows the frames: while the queue keeps changing the inventory the tab is never "complete",
+            // and waiting for that left a dot on tabs whose frames had all gone.
             if (activeTabAnyCraftable) tabHas.Add(activeTab);
-            else if (activeTabComplete) tabHas.Remove(activeTab);
+            else tabHas.Remove(activeTab);
 
             UpdateOtherTabs(forge, activeTab, stateVersion, ref budget);
             ShowMarks();
@@ -331,25 +328,21 @@ namespace BasicModPack
                     continue;
                 }
 
-                // Evaluate stale entries until we find one craftable recipe or exhaust the tab / frame budget.
-                bool allFresh = true;
-                for (int i = 0; i < list.Count; i++)
-                {
-                    var r = list[i];
-                    bool canCraft = EvaluateCached(forge, r, stateVersion, ref budget, out bool upToDate);
-                    if (upToDate && canCraft)
+                // Re-check last known "craftable" answers first (they alone keep a dot), then the rest, until one
+                // craftable recipe turns up or the frame budget runs out. The dot is the last known answer, like the frames.
+                bool staleOk = false;
+                for (int pass = 0; pass < 2 && !foundFresh; pass++)
+                    for (int i = 0; i < list.Count; i++)
                     {
-                        foundFresh = true;
-                        break;
+                        var r = list[i];
+                        bool wasOk = known.TryGetValue(r.ID, out var e) && e.Ok;
+                        if (wasOk != (pass == 0)) continue;
+                        bool canCraft = EvaluateCached(forge, r, stateVersion, ref budget, out bool upToDate);
+                        if (canCraft && upToDate) { foundFresh = true; break; }
+                        if (canCraft) staleOk = true;  // budget ran out before this one was re-checked
                     }
-                    if (!upToDate)
-                    {
-                        allFresh = false;
-                        if (budget <= 0) break;
-                    }
-                }
-                if (foundFresh) tabHas.Add(tab);
-                else if (allFresh) tabHas.Remove(tab);
+                if (foundFresh || staleOk) tabHas.Add(tab);
+                else tabHas.Remove(tab);
             }
         }
 

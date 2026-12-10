@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.2
+
+- **Craftable frames**: a tab's green dot could stay on with no green frame in the tab while a long replicator queue kept changing the inventory, because the dot waited for every recipe of the tab to be re-checked first. The dot now follows the same last known answers as the frames, and on other tabs recipes last seen craftable are re-checked first.
+
 ## 1.3.1
 
 - **Craftable frames**: with GenesisBook (17×7 grid) the green frames could land on empty cells because the grid width was read as 14. The width now comes from where the window itself placed the shown recipes, so frames always sit on their recipe.

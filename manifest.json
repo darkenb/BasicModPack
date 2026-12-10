@@ -1,6 +1,6 @@
 {
     "name": "BUG_BasicModPack",
-    "version_number": "1.3.1",
+    "version_number": "1.3.2",
     "website_url": "https://github.com/darkenb/BasicModPack",
     "description": "Small quality-of-life features in one in-game panel (EN/TR/ZH): upgrade, refill, refuel, clear ruins, storage limits and loot pickup in range; station templates, auto replenish, control panel copy/paste, warnings, build counter, craftable frames.",
     "dependencies": [
